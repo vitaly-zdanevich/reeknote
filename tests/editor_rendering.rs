@@ -1,7 +1,7 @@
 use reeknote::editor::{
     ImageInfo, ImageOptions, TextFormat, enml_to_terminal_text, enml_to_terminal_text_with_options,
     enml_to_text, enml_to_text_with_options, enml_to_text_with_resources, get_images, text_to_enml,
-    wrap_enml,
+    text_to_enml_with_options, wrap_enml,
 };
 use reeknote::models::{Resource, ResourceData};
 use std::io::Cursor;
@@ -21,6 +21,84 @@ fn expected_markdown_code_block(language: Option<&str>, body: &str) -> String {
 #[test]
 fn converts_markdown_to_enml() {
     assert_eq!(text_to_enml(MD_TEXT), wrap_enml(HTML_TEXT));
+}
+
+/// ENML needs explicit breaks; source whitespace is collapsed by Evernote clients.
+#[test]
+fn encodes_consecutive_text_lines_as_enml_breaks() {
+    for line_ending in ["\n", "\r\n"] {
+        for trailing_newline in ["", line_ending] {
+            let input = format!("my first line{line_ending}my second line{trailing_newline}");
+            let enml = text_to_enml(&input);
+            assert_eq!(enml, wrap_enml("<p>my first line<br/>my second line</p>\n"),);
+            assert_eq!(enml_to_text(&enml), "my first line\nmy second line\n\n");
+        }
+    }
+}
+
+/// Escape literal markup before inserting breaks and keep paragraphs separate.
+#[test]
+fn keeps_line_breaks_separate_from_paragraph_breaks() {
+    let input = "first <line> & text\nsecond line\n\nthird line\nfourth line";
+    let enml = text_to_enml(input);
+    assert_eq!(
+        enml,
+        wrap_enml(concat!(
+            "<p>first &lt;line&gt; &amp; text<br/>second line</p>\n",
+            "<p>third line<br/>fourth line</p>\n",
+        )),
+    );
+    assert_eq!(enml_to_text(&enml), format!("{input}\n\n"));
+}
+
+/// Styled text and task continuations need the same explicit breaks as plain text.
+#[test]
+fn preserves_line_breaks_inside_formatted_text() {
+    for (input, html) in [
+        (
+            "**first\nsecond**",
+            "<p><strong>first<br/>second</strong></p>\n",
+        ),
+        ("_first\nsecond_", "<p><em>first<br/>second</em></p>\n"),
+        ("# first\nsecond", "<h1>first<br/>second</h1>\n"),
+        ("## first\nsecond", "<h2>first<br/>second</h2>\n"),
+        ("### first\nsecond", "<h3>first<br/>second</h3>\n"),
+        (
+            "* [ ]first\nsecond",
+            "<div><en-todo></en-todo>first<br/>second</div>\n",
+        ),
+        (
+            "* [x]first\nsecond",
+            "<div><en-todo checked=\"true\"></en-todo>first<br/>second</div>\n",
+        ),
+    ] {
+        assert_eq!(text_to_enml(input), wrap_enml(html), "Input: {input}");
+    }
+}
+
+/// Code fences retain their line structure while surrounding text uses ENML breaks.
+#[test]
+fn keeps_line_breaks_next_to_fenced_code() {
+    let input = "Before\nStill before\n\n```rust\none();\ntwo();\n```\n\nAfter\nStill after";
+    let expected = format!(
+        "<div>Before<br/>Still before</div>{}<div>After<br/>Still after</div><div><br/></div>",
+        expected_markdown_code_block(Some("rust"), "<div>one();</div><div>two();</div>"),
+    );
+    assert_eq!(text_to_enml(input), wrap_enml(&expected));
+}
+
+/// Raw markup must not gain break elements inside tags or attribute values.
+#[test]
+fn preserves_raw_markup_when_encoding_note_lines() {
+    let input = "<span\n title=\"first\nsecond\">first<br/>second</span>";
+    assert_eq!(
+        text_to_enml_with_options(input, TextFormat::Markdown, true),
+        wrap_enml(&format!("<p>{input}</p>\n")),
+    );
+    assert_eq!(
+        text_to_enml_with_options("<p>first\nsecond</p>", TextFormat::Html, false),
+        wrap_enml("<p>first\nsecond</p>"),
+    );
 }
 
 #[test]

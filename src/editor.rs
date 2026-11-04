@@ -437,11 +437,13 @@ fn is_code_fence_close(line: &str, opening_fence_len: usize) -> bool {
     fence_len >= opening_fence_len && trimmed[fence_len..].trim().is_empty()
 }
 
+/// Escape normal note text and turn its line endings into explicit ENML breaks.
+/// Raw markup keeps its whitespace so breaks cannot be inserted inside HTML tags.
 fn markdown_text(text: &str, rawmd: bool) -> String {
     if rawmd {
         text.to_string()
     } else {
-        html_escape_tag(text)
+        html_escape_tag(text).replace('\n', "<br/>")
     }
 }
 
@@ -526,8 +528,7 @@ fn write_markdown_text_block(
         ));
     } else {
         output.push_str(&format!(
-            "<{paragraph_tag}>{}</{paragraph_tag}>{block_suffix}",
-            trimmed_start.replace('\n', "  \n")
+            "<{paragraph_tag}>{trimmed_start}</{paragraph_tag}>{block_suffix}",
         ));
     }
 }

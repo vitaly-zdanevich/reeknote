@@ -1,5 +1,5 @@
 PORTNAME=	reeknote
-DISTVERSION=	0.11.2
+DISTVERSION=	0.11.3
 CATEGORIES=	deskutils
 
 MAINTAINER=	zdanevich.vitaly@ya.ru
